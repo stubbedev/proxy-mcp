@@ -8,11 +8,11 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1796652753,
-        "narHash": "sha256-B43eEFU3gCgI8oPFJQt0vJdGixcejFTT09DXdzjtFik=",
+        "lastModified": 1797054852,
+        "narHash": "sha256-c4za39o5xey+ntHxsyVqZ0aH1hVz16mVI5Q8OlzDOiw=",
         "owner": "stubbedev",
         "repo": "flakes.nix",
-        "rev": "53fe1ff463d4969f97e9c564a99c6efe2f0c19f8",
+        "rev": "893f75b56e333e9c7726244526fa20e344d362f3",
         "type": "github"
       },
       "original": {

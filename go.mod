@@ -1,8 +1,6 @@
 module github.com/stubbedev/proxy-mcp
 
-go 1.27.0
-
-toolchain go1.27.4
+go 1.27.5
 
 require (
 	github.com/go-sphere/confstore v0.0.6
