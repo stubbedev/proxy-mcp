@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/go-sphere/confstore/provider/file"
+	"github.com/stubbedev/fsd"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -224,33 +225,41 @@ func (m *proxyManager) watchConfig() {
 		log.Printf("config %q is not a local file; auto-reload disabled (send SIGHUP to reload)", m.configPath)
 		return
 	}
-	safeGo("reload", m.pollConfigFile)
+	safeGo("reload", m.watchConfigFile)
 }
 
-// pollConfigFile reloads whenever the config file's mtime advances.
-// ponytail: mtime poll every 2s, no fsnotify dependency; swap to fsnotify only
-// if sub-second reload latency ever matters.
-func (m *proxyManager) pollConfigFile() {
-	var last time.Time
-	if st, err := os.Stat(m.configPath); err == nil {
-		last = st.ModTime()
+// watchConfigFile reloads whenever the config file changes on disk. fsd watches
+// a literal file through its parent directory, so an editor's atomic write
+// (temp file renamed over the config) is seen as a delete/recreate and still
+// triggers a reload. Debounce coalesces the burst of events a save produces.
+func (m *proxyManager) watchConfigFile() {
+	w, err := fsd.New(
+		fsd.WithPaths(m.configPath),
+		fsd.WithDebounce(100*time.Millisecond),
+	)
+	if err != nil {
+		log.Printf("config watch disabled: %v", err)
+		return
 	}
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
+	defer w.Close()
+
+	events, errs := w.Events(), w.Errors()
 	for {
 		select {
 		case <-m.ctx.Done():
 			return
-		case <-ticker.C:
-			st, err := os.Stat(m.configPath)
-			if err != nil {
-				continue // transient (e.g. mid-rewrite); try again next tick
+		case ev, ok := <-events:
+			if !ok {
+				return
 			}
-			if st.ModTime().After(last) {
-				last = st.ModTime()
-				log.Printf("config %q changed on disk; reloading", m.configPath)
-				m.reload()
+			log.Printf("config %q %s; reloading", m.configPath, ev.Kind)
+			m.reload()
+		case err, ok := <-errs:
+			if !ok {
+				errs = nil
+				continue
 			}
+			log.Printf("config watch error: %v", err)
 		}
 	}
 }

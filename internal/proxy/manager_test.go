@@ -2,7 +2,9 @@ package proxy
 
 import (
 	"context"
+	"os"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -47,6 +49,88 @@ func TestReloadAddsAndRemovesServers(t *testing.T) {
 	}
 	if mgr.router.match("/B/mcp") == nil {
 		t.Fatal("B not mounted after reload added it")
+	}
+}
+
+// TestWatchConfigFileReloads covers the fsd-backed config watcher: an in-place
+// write and an atomic rename-over-the-config both trigger a reload, and
+// canceling the manager context shuts the watcher down.
+func TestWatchConfigFileReloads(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		update func(t *testing.T, path string)
+	}{
+		{
+			name: "in-place write",
+			update: func(t *testing.T, path string) {
+				t.Helper()
+				if err := os.WriteFile(path, []byte(`{"v":2}`), 0o600); err != nil {
+					t.Fatalf("rewrite config: %v", err)
+				}
+			},
+		},
+		{
+			name: "atomic replace",
+			update: func(t *testing.T, path string) {
+				t.Helper()
+				tmp := path + ".tmp"
+				if err := os.WriteFile(tmp, []byte(`{"v":2}`), 0o600); err != nil {
+					t.Fatalf("write temp config: %v", err)
+				}
+				if err := os.Rename(tmp, path); err != nil {
+					t.Fatalf("rename temp config: %v", err)
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			path := writeConfig(t, `{"v":1}`)
+			reloads := make(chan struct{}, 4)
+			mgr := &proxyManager{
+				ctx:        ctx,
+				configPath: path,
+				loadConfig: func() (*Config, error) {
+					reloads <- struct{}{}
+					return &Config{}, nil
+				},
+				servers: make(map[string]*managed),
+			}
+
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				mgr.watchConfigFile()
+			}()
+
+			deadline := time.After(5 * time.Second)
+			// Retry slower than the watcher's debounce so a write made before
+			// the watcher is registered cannot stall the debounce timer forever.
+			tick := time.NewTicker(250 * time.Millisecond)
+			defer tick.Stop()
+			tc.update(t, path)
+			for reloaded := false; !reloaded; {
+				select {
+				case <-reloads:
+					reloaded = true
+				case <-tick.C:
+					tc.update(t, path)
+				case <-deadline:
+					cancel()
+					<-done
+					t.Fatal("config change did not trigger a reload")
+				}
+			}
+
+			cancel()
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatal("watchConfigFile did not stop after context cancellation")
+			}
+		})
 	}
 }
 
