@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stubbedev/fsd"
 )
 
 // TestReloadAddsAndRemovesServers exercises the live-reload diff: a server
@@ -131,6 +132,43 @@ func TestWatchConfigFileReloads(t *testing.T) {
 				t.Fatal("watchConfigFile did not stop after context cancellation")
 			}
 		})
+	}
+}
+
+func TestConfigWatchOverflowReloads(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	reloads := make(chan struct{}, 1)
+	mgr := &proxyManager{
+		ctx: ctx,
+		loadConfig: func() (*Config, error) {
+			reloads <- struct{}{}
+			return &Config{}, nil
+		},
+		servers: make(map[string]*managed),
+	}
+
+	events := make(chan fsd.Event)
+	errs := make(chan error, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		mgr.consumeConfigWatch(events, errs)
+	}()
+
+	errs <- fsd.ErrOverflow
+	select {
+	case <-reloads:
+	case <-time.After(5 * time.Second):
+		t.Fatal("ErrOverflow did not trigger a reload")
+	}
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("consumeConfigWatch did not stop after context cancellation")
 	}
 }
 

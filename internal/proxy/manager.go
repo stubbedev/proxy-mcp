@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -234,7 +235,7 @@ func (m *proxyManager) watchConfig() {
 // triggers a reload. Debounce coalesces the burst of events a save produces.
 func (m *proxyManager) watchConfigFile() {
 	w, err := fsd.New(
-		fsd.WithPaths(m.configPath),
+		fsd.WithPaths(fsd.Literal(m.configPath)),
 		fsd.WithDebounce(100*time.Millisecond),
 	)
 	if err != nil {
@@ -243,7 +244,10 @@ func (m *proxyManager) watchConfigFile() {
 	}
 	defer func() { _ = w.Close() }()
 
-	events, errs := w.Events(), w.Errors()
+	m.consumeConfigWatch(w.Events(), w.Errors())
+}
+
+func (m *proxyManager) consumeConfigWatch(events <-chan fsd.Event, errs <-chan error) {
 	for {
 		select {
 		case <-m.ctx.Done():
@@ -257,6 +261,11 @@ func (m *proxyManager) watchConfigFile() {
 		case err, ok := <-errs:
 			if !ok {
 				errs = nil
+				continue
+			}
+			if errors.Is(err, fsd.ErrOverflow) {
+				log.Printf("config watch overflowed; reloading")
+				m.reload()
 				continue
 			}
 			log.Printf("config watch error: %v", err)
