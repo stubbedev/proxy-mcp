@@ -22,8 +22,8 @@ let
     # build is reproducible. Bump after any `go get` / `go mod tidy` that
     # changes go.sum — `just sync-flake` (and CI) regenerates it; `nix
     # build` prints the expected hash on mismatch.
-    # go-sum: c0c657116cc935177e1170698d7cd4ec873a28634b1ebf9d6674a1f07633d7aa
-    vendorHash = "sha256-d2NeIMTyYxdEK1KS5Lcup7juqj7FCY7kD/jjWkf7RLo=";
+    # go-sum: c056f03eb5e7289307b35bf3547ced227854c6f0c2327ad412282ccf910730a1
+    vendorHash = "sha256-MlCscjRSmSYCRX4NQabkiy+Sg2IC9EHvJtBieV9kfsM=";
     # Static on Linux: buildGoModule defaults CGO_ENABLED=1, which links the
     # binary against glibc and ties it to this store path's loader. Darwin
     # keeps cgo — launchd socket activation needs launch_activate_socket,
