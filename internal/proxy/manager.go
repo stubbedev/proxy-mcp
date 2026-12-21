@@ -241,7 +241,7 @@ func (m *proxyManager) watchConfigFile() {
 		log.Printf("config watch disabled: %v", err)
 		return
 	}
-	defer w.Close()
+	defer func() { _ = w.Close() }()
 
 	events, errs := w.Events(), w.Errors()
 	for {
