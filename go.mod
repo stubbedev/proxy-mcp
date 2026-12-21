@@ -7,7 +7,7 @@ require (
 	github.com/invopop/jsonschema v0.14.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/spf13/pflag v1.1.0
-	github.com/stubbedev/fsd v0.0.0-20261221093726-ed5612bcb757
+	github.com/stubbedev/fsd v0.0.0-20261221112942-886e21732d64
 	github.com/tbxark/optional-go v0.0.2
 	golang.org/x/sync v0.25.0
 )
