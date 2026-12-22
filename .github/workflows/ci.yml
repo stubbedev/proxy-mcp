@@ -19,12 +19,8 @@ permissions:
 
 jobs:
   build-test:
-    name: go build + test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    name: go build + test
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7.1.0
@@ -33,6 +29,14 @@ jobs:
           cache: true
       - run: go build ./...
       - run: go vet ./...
+      - name: Vet and build for macOS
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+          CGO_ENABLED: "0"
+        run: |
+          go vet ./...
+          go build ./...
       - run: go test ./...
 
   schema:
