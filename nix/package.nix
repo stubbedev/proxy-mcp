@@ -25,11 +25,8 @@ let
     # go-sum: 753211e06be915c68b4e6673f39509f3f34c4edd46d3dd4feb5362a897b4e8a2
     vendorHash = "sha256-xbNyBBY9LbMPjZfWnQbVGtMmwuHT/TtmLDZSZBoHj88=";
     # Static on Linux: buildGoModule defaults CGO_ENABLED=1, which links the
-    # binary against glibc and ties it to this store path's loader. Darwin
-    # keeps cgo — launchd socket activation needs launch_activate_socket,
-    # and a darwin Go binary always links libSystem dynamically anyway, so
-    # dropping cgo there costs the feature and buys no static linkage.
-    env.CGO_ENABLED = if pkgs.stdenv.hostPlatform.isDarwin then "1" else "0";
+    # binary against glibc and ties it to this store path's loader.
+    env.CGO_ENABLED = "0";
     ldflags = [
       "-s"
       "-w"

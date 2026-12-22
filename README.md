@@ -392,8 +392,7 @@ config reload; the Nix module wires this automatically.
 
 ### macOS (launchd)
 
-The macOS binary is built with cgo so it can adopt a launchd socket via
-`launch_activate_socket`. Give the agent a `Sockets` entry named `Listeners`
+The macOS binary can adopt a launchd socket via `launch_activate_socket`. Give the agent a `Sockets` entry named `Listeners`
 (override with `$PROXY_MCP_LAUNCHD_SOCKET`) and **omit** `KeepAlive`, so launchd
 starts the proxy on the first connection and `--idle-timeout` lets it exit when
 quiet — full parity with the systemd `.socket` path, zero resident footprint

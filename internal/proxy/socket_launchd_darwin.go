@@ -1,18 +1,29 @@
-//go:build darwin && cgo
-
 package proxy
 
-/*
-#include <launch.h>
-#include <stdlib.h>
-*/
-import "C"
-
 import (
+	"errors"
+	"fmt"
 	"log"
+	"math"
 	"net"
 	"os"
+	"runtime"
+	"syscall"
 	"unsafe"
+)
+
+//go:cgo_import_dynamic libc_launch_activate_socket launch_activate_socket "/usr/lib/libSystem.B.dylib"
+//go:cgo_import_dynamic libc_free free "/usr/lib/libSystem.B.dylib"
+
+// libcCall is what golang.org/x/sys/unix uses to call libSystem without cgo.
+//
+//go:linkname libcCall syscall.syscall
+func libcCall(fn, a1, a2, a3 uintptr) (r1, r2 uintptr, err syscall.Errno)
+
+// Set in socket_launchd_darwin.s.
+var (
+	launchActivateSocketAddr uintptr
+	freeAddr                 uintptr
 )
 
 // launchdSocketName is the entry in the launchd job's <Sockets> dict to adopt.
@@ -30,27 +41,16 @@ func launchdListener() net.Listener {
 	if env := os.Getenv("PROXY_MCP_LAUNCHD_SOCKET"); env != "" {
 		name = env
 	}
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-
-	var cFds *C.int
-	var cCount C.size_t
-	// launch_activate_socket is the only supported launchd checkout API; it
-	// returns the listening fds the .plist's <Sockets> entry created.
-	if rc := C.launch_activate_socket(cName, &cFds, &cCount); rc != 0 {
-		// ENOENT (no such socket) just means "not launched this way" — stay quiet
-		// and let the caller self-bind. Other errors are worth a line.
-		if rc != C.int(0x2) { // ENOENT
-			log.Printf("launchd: launch_activate_socket(%q) failed: errno %d", name, int(rc))
+	fd, err := launchActivateSocket(name)
+	if err != nil {
+		// ENOENT (no such socket) and ESRCH (not managed by launchd) just mean "not
+		// launched this way" — stay quiet and let the caller self-bind.
+		if !errors.Is(err, syscall.ENOENT) && !errors.Is(err, syscall.ESRCH) {
+			log.Printf("launchd: %v", err)
 		}
 		return nil
 	}
-	defer C.free(unsafe.Pointer(cFds))
-	if cCount < 1 {
-		return nil
-	}
-	fds := unsafe.Slice(cFds, int(cCount))
-	f := os.NewFile(uintptr(fds[0]), "launchd-activation-socket")
+	f := os.NewFile(fd, "launchd-activation-socket")
 	if f == nil {
 		return nil
 	}
@@ -62,4 +62,37 @@ func launchdListener() net.Listener {
 	}
 	log.Printf("launchd activation: adopted listener on %s", ln.Addr())
 	return ln
+}
+
+// launchActivateSocket checks out the first listening fd the .plist's <Sockets>
+// entry created. launch_activate_socket is the only supported launchd API for it;
+// it returns an errno and allocates the fd array, which the caller frees.
+func launchActivateSocket(name string) (uintptr, error) {
+	cName, err := syscall.BytePtrFromString(name)
+	if err != nil {
+		return 0, fmt.Errorf("socket name %q: %w", name, err)
+	}
+	fds, count := new(*uint32), new(uintptr)
+	var pinner runtime.Pinner
+	defer pinner.Unpin()
+	pinner.Pin(cName)
+	pinner.Pin(fds)
+	pinner.Pin(count)
+	rc, _, _ := libcCall(
+		launchActivateSocketAddr,
+		uintptr(unsafe.Pointer(cName)), //nolint:gosec // pinned for the call
+		uintptr(unsafe.Pointer(fds)),   //nolint:gosec // pinned for the call
+		uintptr(unsafe.Pointer(count)), //nolint:gosec // pinned for the call
+	)
+	// A C int leaves the upper half of its register undefined.
+	if errno := syscall.Errno(rc & math.MaxUint32); errno != 0 {
+		return 0, fmt.Errorf("launch_activate_socket(%q): %w", name, errno)
+	}
+	defer func() {
+		_, _, _ = libcCall(freeAddr, uintptr(unsafe.Pointer(*fds)), 0, 0) //nolint:gosec // malloc'd by launchd
+	}()
+	if *count < 1 {
+		return 0, fmt.Errorf("launch_activate_socket(%q): %w", name, syscall.ENOENT)
+	}
+	return uintptr(**fds), nil
 }
