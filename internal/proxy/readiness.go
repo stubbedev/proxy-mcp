@@ -104,7 +104,9 @@ func (t *readinessTracker) registerProbes(mux handlerMux) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(code)
-		_ = json.NewEncoder(w).Encode(rep)
+		if err := json.NewEncoder(w).Encode(rep); err != nil {
+			log.Printf("readyz: write report: %v", err)
+		}
 	}))
 }
 
